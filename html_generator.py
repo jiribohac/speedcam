@@ -266,7 +266,7 @@ def generate_calibration_html(image_filename: str, output_filename: str) -> str:
 
             const p1 = `${{points[0].x}},${{points[0].y}},${{points[1].x}},${{points[1].y}}`;
             const p2 = `${{points[2].x}},${{points[2].y}},${{points[3].x}},${{points[3].y}}`;
-            const fileContent = `LINE1=${{p1}}\\nLINE2=${{p2}}\\n\\nDISTANCE=${{distance}}\\n`;
+            const fileContent = `LINE1=${{p1}}\\nLINE2=${{p2}}\\nDISTANCE=${{distance}}\\n`;
 
             const blob = new Blob([fileContent], {{ type: 'text/plain;charset=utf-8' }});
             const link = document.createElement('a');
