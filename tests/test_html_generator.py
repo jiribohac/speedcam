@@ -9,14 +9,16 @@ from html_generator import generate_calibration_html, create_calibration_files
 
 def test_generate_calibration_html():
     image_name = "test_vid.jpg"
-    json_name = "test_vid.json"
-    html = generate_calibration_html(image_name, json_name)
+    txt_name = "test_vid.txt"
+    html = generate_calibration_html(image_name, txt_name)
 
     assert "<!DOCTYPE html>" in html
     assert image_name in html
-    assert json_name in html
+    assert txt_name in html
     assert "saveConfiguration" in html
     assert "Speed Camera Calibration" in html
+    assert "LINE1=" in html
+    assert "DISTANCE=" in html
 
 
 def test_create_calibration_files(tmp_path: Path):
@@ -35,4 +37,4 @@ def test_create_calibration_files(tmp_path: Path):
 
     content = html_path.read_text(encoding="utf-8")
     assert "camera_run.jpg" in content
-    assert "camera_run.json" in content
+    assert "camera_run.txt" in content

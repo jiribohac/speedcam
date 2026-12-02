@@ -3,15 +3,14 @@ HTML Calibration Tool Generator
 Generates a standalone, single-file HTML+JS tool to calibrate two distance lines on a video frame.
 """
 
-import json
 from pathlib import Path
 
 
-def generate_calibration_html(image_filename: str, output_json_filename: str) -> str:
+def generate_calibration_html(image_filename: str, output_filename: str) -> str:
     """
     Returns the complete HTML content for the interactive calibration page.
     The page loads image_filename, allows drawing two lines, prompts for distance,
-    and downloads output_json_filename.
+    and downloads output_filename.
     """
     html_content = f"""<!DOCTYPE html>
 <html lang="en">
@@ -122,7 +121,7 @@ def generate_calibration_html(image_filename: str, output_json_filename: str) ->
         </div>
 
         <button id="btn-reset" class="btn btn-reset" onclick="resetLines()">Reset Lines</button>
-        <button id="btn-done" class="btn" onclick="saveConfiguration()" disabled>Done & Download JSON</button>
+        <button id="btn-done" class="btn" onclick="saveConfiguration()" disabled>Done & Download TXT</button>
     </div>
 
     <div id="canvas-container">
@@ -136,7 +135,7 @@ def generate_calibration_html(image_filename: str, output_json_filename: str) ->
 
     <script>
         const imageSrc = "{image_filename}";
-        const outputFilename = "{output_json_filename}";
+        const outputFilename = "{output_filename}";
         const canvas = document.getElementById('canvas');
         const ctx = canvas.getContext('2d');
         const instructionElem = document.getElementById('instruction');
@@ -199,7 +198,7 @@ def generate_calibration_html(image_filename: str, output_json_filename: str) ->
                 instructionElem.textContent = "Click the end point for Line 2";
                 btnDone.disabled = true;
             }} else if (points.length === 4) {{
-                instructionElem.textContent = "Lines set! Verify distance in meters and click 'Done & Download JSON'";
+                instructionElem.textContent = "Lines set! Verify distance in meters and click 'Done & Download TXT'";
                 btnDone.disabled = false;
             }}
         }}
@@ -265,22 +264,11 @@ def generate_calibration_html(image_filename: str, output_json_filename: str) ->
                 return;
             }}
 
-            const config = {{
-                image: imageSrc,
-                width: canvas.width,
-                height: canvas.height,
-                distance_meters: distance,
-                line1: [
-                    [points[0].x, points[0].y],
-                    [points[1].x, points[1].y]
-                ],
-                line2: [
-                    [points[2].x, points[2].y],
-                    [points[3].x, points[3].y]
-                ]
-            }};
+            const p1 = `${{points[0].x}},${{points[0].y}},${{points[1].x}},${{points[1].y}}`;
+            const p2 = `${{points[2].x}},${{points[2].y}},${{points[3].x}},${{points[3].y}}`;
+            const fileContent = `LINE1=${{p1}}\\nLINE2=${{p2}}\\n\\nDISTANCE=${{distance}}\\n`;
 
-            const blob = new Blob([JSON.stringify(config, null, 2)], {{ type: 'application/json;charset=utf-8' }});
+            const blob = new Blob([fileContent], {{ type: 'text/plain;charset=utf-8' }});
             const link = document.createElement('a');
             link.href = URL.createObjectURL(blob);
             link.download = outputFilename;
@@ -306,7 +294,7 @@ def create_calibration_files(video_path: Path, reference_frame) -> tuple[Path, P
 
     image_path = video_path.with_suffix(".jpg")
     html_path = video_path.with_suffix(".html")
-    json_filename = video_path.with_suffix(".json").name
+    txt_filename = video_path.with_suffix(".txt").name
 
     # Save reference frame image
     cv2.imwrite(str(image_path), reference_frame)
@@ -314,7 +302,7 @@ def create_calibration_files(video_path: Path, reference_frame) -> tuple[Path, P
     # Generate and write standalone HTML
     html_content = generate_calibration_html(
         image_filename=image_path.name,
-        output_json_filename=json_filename,
+        output_filename=txt_filename,
     )
     html_path.write_text(html_content, encoding="utf-8")
 

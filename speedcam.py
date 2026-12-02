@@ -6,7 +6,6 @@ browser-based HTML calibration, and automated image pair verification.
 """
 
 import argparse
-import json
 from pathlib import Path
 import sys
 import cv2
@@ -19,17 +18,57 @@ from crossing_logic import CrossingManager
 
 
 def parse_calibration_file(calib_path: Path) -> dict:
-    """Parses calibration data from a JSON calibration file."""
+    """
+    Parses calibration data from a TXT calibration file.
+    Format:
+        LINE1=x1,y1,x2,y2
+        LINE2=x1,y1,x2,y2
+        DISTANCE=14.3
+    """
     content = calib_path.read_text(encoding="utf-8").strip()
-    try:
-        data = json.loads(content)
-        return {
-            "line1": data["line1"],
-            "line2": data["line2"],
-            "distance_meters": float(data["distance_meters"]),
-        }
-    except Exception as exc:
-        raise ValueError(f"Failed to parse calibration file {calib_path}: {exc}") from exc
+
+    line1 = None
+    line2 = None
+    distance_meters = None
+
+    for line in content.splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if "=" in line:
+            key, val = line.split("=", 1)
+            key = key.strip().upper()
+            val = val.strip()
+            if key == "LINE1":
+                pts = [int(float(p.strip())) for p in val.split(",")]
+                if len(pts) != 4:
+                    raise ValueError(f"LINE1 must have 4 coordinates (x1,y1,x2,y2), got: {val}")
+                line1 = [[pts[0], pts[1]], [pts[2], pts[3]]]
+            elif key == "LINE2":
+                pts = [int(float(p.strip())) for p in val.split(",")]
+                if len(pts) != 4:
+                    raise ValueError(f"LINE2 must have 4 coordinates (x1,y1,x2,y2), got: {val}")
+                line2 = [[pts[0], pts[1]], [pts[2], pts[3]]]
+            elif key in ("DISTANCE", "DISTANCE_METERS"):
+                distance_meters = float(val)
+
+    if line1 is None or line2 is None or distance_meters is None:
+        missing = []
+        if line1 is None:
+            missing.append("LINE1")
+        if line2 is None:
+            missing.append("LINE2")
+        if distance_meters is None:
+            missing.append("DISTANCE")
+        raise ValueError(
+            f"Failed to parse calibration file {calib_path}: Missing {', '.join(missing)}"
+        )
+
+    return {
+        "line1": line1,
+        "line2": line2,
+        "distance_meters": distance_meters,
+    }
 
 
 def run_stage_one(video_path: Path):
@@ -49,7 +88,7 @@ def run_stage_one(video_path: Path):
         sys.exit(1)
 
     image_path, html_path = create_calibration_files(video_path, frame)
-    json_filename = video_path.with_suffix(".json").name
+    txt_filename = video_path.with_suffix(".txt").name
 
     print("\n" + "=" * 60)
     print("STAGE 1: CALIBRATION SETUP REQUIRED")
@@ -61,8 +100,8 @@ def run_stage_one(video_path: Path):
     print(f"  1. Open '{html_path.resolve()}' in your web browser.")
     print("  2. Click 2 points to draw Line 1, and 2 points to draw Line 2.")
     print("  3. Enter the real-world distance between the lines (in meters).")
-    print(f"  4. Click 'Done & Download JSON' to save '{json_filename}'.")
-    print(f"  5. Ensure '{json_filename}' is saved in '{video_path.parent.resolve()}'.")
+    print(f"  4. Click 'Done & Download TXT' to save '{txt_filename}'.")
+    print(f"  5. Ensure '{txt_filename}' is saved in '{video_path.parent.resolve()}'.")
     print("  6. Run this command again to start Stage 2 (Video Analysis).\n")
 
 
@@ -222,9 +261,7 @@ def main():
         print(f"Error: Video file '{video_path}' does not exist.", file=sys.stderr)
         sys.exit(1)
 
-    calib_path = video_path.with_suffix(".json")
-    if not calib_path.exists() and video_path.with_suffix(".txt").exists():
-        calib_path = video_path.with_suffix(".txt")
+    calib_path = video_path.with_suffix(".txt")
 
     output_dir = Path(args.output_dir) if args.output_dir else video_path.parent
 

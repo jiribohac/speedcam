@@ -2,7 +2,6 @@
 End-to-end CLI tests for speedcam.py
 """
 
-import json
 from pathlib import Path
 import subprocess
 import sys
@@ -55,13 +54,13 @@ def test_speedcam_stage_two(tmp_path: Path):
     create_synthetic_car_video(video_file, num_frames=30, fps=10.0)
 
     # Line 1 at y=100, Line 2 at y=250. Distance = 15.0 meters.
-    calib_data = {
-        "distance_meters": 15.0,
-        "line1": [[100, 100], [300, 100]],
-        "line2": [[100, 250], [300, 250]],
-    }
-    json_file = tmp_path / "test_synth.json"
-    json_file.write_text(json.dumps(calib_data), encoding="utf-8")
+    txt_content = (
+        "LINE1=100,100,300,100\n"
+        "LINE2=100,250,300,250\n\n"
+        "DISTANCE=15.0\n"
+    )
+    txt_file = tmp_path / "test_synth.txt"
+    txt_file.write_text(txt_content, encoding="utf-8")
 
     out_dir = tmp_path / "results"
     out_dir.mkdir()
@@ -100,3 +99,29 @@ def test_speedcam_stage_two(tmp_path: Path):
         assert len(parts[2].split(".")[1]) == 3  # millis: 000
         assert len(parts[3].split(".")[0]) == 4  # speed whole: 0036
         assert len(parts[3].split(".")[1]) == 3  # speed decimals: 000
+
+
+def test_parse_calibration_file(tmp_path: Path):
+    from speedcam import parse_calibration_file
+    import pytest
+
+    calib_file = tmp_path / "valid.txt"
+    calib_file.write_text(
+        "# Calibration config\n"
+        "LINE1 = 10, 20, 30, 40\n"
+        "\n"
+        "LINE2=50,60,70,80\n"
+        "DISTANCE=14.3\n",
+        encoding="utf-8",
+    )
+    data = parse_calibration_file(calib_file)
+    assert data["line1"] == [[10, 20], [30, 40]]
+    assert data["line2"] == [[50, 60], [70, 80]]
+    assert data["distance_meters"] == 14.3
+
+    # Test missing fields
+    invalid_file = tmp_path / "invalid.txt"
+    invalid_file.write_text("LINE1=10,20,30,40\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="Missing"):
+        parse_calibration_file(invalid_file)
+
