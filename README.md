@@ -21,7 +21,7 @@ A two-stage vehicle speed estimation system designed to work universally across 
 
 ### Python Requirements
 - **Python 3.10+**
-- **OpenCV (`opencv-python` or `opencv-python-headless`)**: Video I/O, image processing, stabilization, and rendering.
+- **OpenCV (`opencv-python-headless`)**: Headless video I/O, image processing, stabilization, and rendering (no GUI/X11 or display server dependencies needed).
 - **NumPy (`numpy`)**: Geometric computations and coordinate array handling.
 - **pytest (`pytest`)** *(optional, for running tests)*: Test runner and assertions.
 
@@ -38,39 +38,40 @@ python3 -m venv .venv
 # Activate virtual environment
 source .venv/bin/activate
 
-# Install dependencies (GUI version for desktop environments)
-pip install opencv-python numpy pytest
-
-# OR install headless version (for headless servers/containers)
-# pip install opencv-python-headless numpy pytest
+# Install dependencies (headless OpenCV without GUI dependencies)
+pip install opencv-python-headless numpy pytest
 ```
 
 ---
 
 ### Method 2: System Package Managers
 
-You can also install dependencies via your Linux distribution's package manager:
+> **Note:** Only openSUSE provides an official dedicated headless (`opencv-nogui`) package in its distribution repositories. Debian, Ubuntu, Fedora, and Arch only package OpenCV with GUI dependencies (GTK/Qt/X11); on those distributions, **Method 1 (`pip install opencv-python-headless`)** is the recommended way to avoid GUI/X11 libraries.
 
-#### **openSUSE / SUSE**
+#### **openSUSE / SUSE** (native headless build available)
 ```bash
-sudo zypper install python3-opencv python3-numpy python3-pytest
+sudo zypper install opencv-nogui python3-opencv python3-numpy python3-pytest
 ```
 
 #### **Debian / Ubuntu**
 ```bash
 sudo apt update
-sudo apt install python3-opencv python3-numpy python3-pytest
+# Use --no-install-recommends to avoid optional desktop dependencies:
+sudo apt install --no-install-recommends python3-opencv python3-numpy python3-pytest
 ```
+*(For a fully headless installation without X11/GUI libraries, use Method 1)*
 
 #### **Fedora / RHEL**
 ```bash
 sudo dnf install python3-opencv python3-numpy python3-pytest
 ```
+*(For a fully headless installation without GUI libraries, use Method 1)*
 
 #### **Arch Linux**
 ```bash
 sudo pacman -S python-opencv python-numpy python-pytest
 ```
+*(For a fully headless installation, use Method 1)*
 
 ---
 
