@@ -1,0 +1,246 @@
+#!/usr/bin/env python3
+"""
+Universal Speed Camera Pipeline
+A two-stage vehicle speed estimation system with video stabilization,
+browser-based HTML calibration, and automated image pair verification.
+"""
+
+import argparse
+import json
+from pathlib import Path
+import sys
+import cv2
+
+from html_generator import create_calibration_files
+from stabilizer import VideoStabilizer
+from detector import VehicleDetector
+from tracker import CentroidTracker
+from crossing_logic import CrossingManager
+
+
+def parse_calibration_file(calib_path: Path) -> dict:
+    """Parses calibration data from a JSON calibration file."""
+    content = calib_path.read_text(encoding="utf-8").strip()
+    try:
+        data = json.loads(content)
+        return {
+            "line1": data["line1"],
+            "line2": data["line2"],
+            "distance_meters": float(data["distance_meters"]),
+        }
+    except Exception as exc:
+        raise ValueError(f"Failed to parse calibration file {calib_path}: {exc}") from exc
+
+
+def run_stage_one(video_path: Path):
+    """
+    Stage 1: Extracts reference frame and generates standalone HTML calibration tool.
+    """
+    cap = cv2.VideoCapture(str(video_path))
+    if not cap.isOpened():
+        print(f"Error: Could not open video file '{video_path}'.", file=sys.stderr)
+        sys.exit(1)
+
+    ret, frame = cap.read()
+    cap.release()
+
+    if not ret or frame is None:
+        print(f"Error: Could not read first frame from '{video_path}'.", file=sys.stderr)
+        sys.exit(1)
+
+    image_path, html_path = create_calibration_files(video_path, frame)
+    json_filename = video_path.with_suffix(".json").name
+
+    print("\n" + "=" * 60)
+    print("STAGE 1: CALIBRATION SETUP REQUIRED")
+    print("=" * 60)
+    print(f"Calibration files have been generated:")
+    print(f"  * Reference Image : {image_path}")
+    print(f"  * Calibration Tool: {html_path}")
+    print("\nInstructions:")
+    print(f"  1. Open '{html_path.resolve()}' in your web browser.")
+    print("  2. Click 2 points to draw Line 1, and 2 points to draw Line 2.")
+    print("  3. Enter the real-world distance between the lines (in meters).")
+    print(f"  4. Click 'Done & Download JSON' to save '{json_filename}'.")
+    print(f"  5. Ensure '{json_filename}' is saved in '{video_path.parent.resolve()}'.")
+    print("  6. Run this command again to start Stage 2 (Video Analysis).\n")
+
+
+def run_stage_two(
+    video_path: Path,
+    calib_path: Path,
+    output_dir: Path,
+    debug: bool = False,
+    stabilize: bool = True,
+    min_area: int = 3000,
+    max_distance: float = 200.0,
+):
+    """
+    Stage 2: Processes video with stabilization, tracking, and speed calculation.
+    """
+    calib_data = parse_calibration_file(calib_path)
+    line1 = calib_data["line1"]
+    line2 = calib_data["line2"]
+    distance_meters = calib_data["distance_meters"]
+
+    print("\n" + "=" * 60)
+    print("STAGE 2: VIDEO ANALYSIS & SPEED ESTIMATION")
+    print("=" * 60)
+    print(f"Video file      : {video_path}")
+    print(f"Calibration     : {calib_path} (Distance: {distance_meters}m)")
+    print(f"Output directory: {output_dir}")
+    print(f"Stabilization   : {'Enabled' if stabilize else 'Disabled'}")
+    print(f"Debug mode      : {'Enabled' if debug else 'Disabled'}")
+    print("=" * 60 + "\n")
+
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    cap = cv2.VideoCapture(str(video_path))
+    if not cap.isOpened():
+        print(f"Error: Could not open video file '{video_path}'.", file=sys.stderr)
+        sys.exit(1)
+
+    total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+    fps = cap.get(cv2.CAP_PROP_FPS)
+    if fps <= 0:
+        fps = 30.0
+
+    # Read reference frame (frame 0)
+    ret, ref_frame = cap.read()
+    if not ret or ref_frame is None:
+        print("Error: Could not read reference frame.", file=sys.stderr)
+        cap.release()
+        sys.exit(1)
+
+    stabilizer = VideoStabilizer(ref_frame) if stabilize else None
+    detector = VehicleDetector(min_area=min_area)
+    tracker = CentroidTracker(max_disappeared=15, max_distance=max_distance)
+    crossing_manager = CrossingManager(
+        line1=line1,
+        line2=line2,
+        distance_meters=distance_meters,
+        video_stem=video_path.stem,
+        output_dir=output_dir,
+        debug=debug,
+    )
+
+    frame_idx = 0
+    last_pct_printed = 0
+    while True:
+        if frame_idx == 0:
+            frame = ref_frame
+        else:
+            ret, frame = cap.read()
+            if not ret or frame is None:
+                break
+
+        timestamp = frame_idx / fps
+
+        # Apply video stabilization relative to reference frame
+        if stabilizer is not None and frame_idx > 0:
+            proc_frame, _ = stabilizer.stabilize(frame)
+        else:
+            proc_frame = frame
+
+        # Detect moving blobs
+        rects = detector.detect(proc_frame)
+
+        # Update tracker
+        active_objects, deregistered_ids = tracker.update(rects, frame_idx, timestamp)
+
+        # Handle lost vehicles (for debug single-line crossing capture)
+        for lost_id in deregistered_ids:
+            crossing_manager.handle_lost_vehicle(lost_id)
+
+        # Check line crossing trajectories
+        crossing_manager.check_trajectories(
+            active_objects=active_objects,
+            tracker_history=tracker.history,
+            current_frame_idx=frame_idx,
+            current_timestamp=timestamp,
+            current_frame=proc_frame,
+        )
+
+        frame_idx += 1
+        pct = int((frame_idx * 100) / total_frames) if total_frames > 0 else 0
+        while pct >= last_pct_printed + 5 and last_pct_printed < 100:
+            last_pct_printed += 5
+            print(f"{last_pct_printed}%", flush=True)
+
+    if last_pct_printed < 100:
+        print("100%", flush=True)
+
+    cap.release()
+    crossing_manager.finalize_all_remaining()
+
+    completed_count = len(crossing_manager.completed_vehicles)
+    print("\n" + "=" * 60)
+    print("ANALYSIS COMPLETE")
+    print(f"Total frames processed: {frame_idx}")
+    print(f"Vehicle events recorded: {completed_count}")
+    print("=" * 60 + "\n")
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description="Universal Speed Camera Pipeline with Video Stabilization and Calibration."
+    )
+    parser.add_argument("video", type=str, help="Path to the input video file.")
+    parser.add_argument(
+        "--debug",
+        action="store_true",
+        help="Enable debug mode to output single-line crossings marked as 'failed'.",
+    )
+    parser.add_argument(
+        "--output-dir",
+        type=str,
+        default=None,
+        help="Directory to save output images (default: same directory as video).",
+    )
+    parser.add_argument(
+        "--no-stabilize",
+        action="store_true",
+        help="Disable video stabilization (use raw frames).",
+    )
+    parser.add_argument(
+        "--min-area",
+        type=int,
+        default=3000,
+        help="Minimum contour area in pixels to consider as vehicle (default: 3000).",
+    )
+    parser.add_argument(
+        "--max-distance",
+        type=float,
+        default=200.0,
+        help="Maximum distance in pixels to track vehicle centroids between frames (default: 200.0).",
+    )
+
+    args = parser.parse_args()
+    video_path = Path(args.video)
+
+    if not video_path.exists():
+        print(f"Error: Video file '{video_path}' does not exist.", file=sys.stderr)
+        sys.exit(1)
+
+    calib_path = video_path.with_suffix(".json")
+    if not calib_path.exists() and video_path.with_suffix(".txt").exists():
+        calib_path = video_path.with_suffix(".txt")
+
+    output_dir = Path(args.output_dir) if args.output_dir else video_path.parent
+
+    if not calib_path.exists():
+        run_stage_one(video_path)
+    else:
+        run_stage_two(
+            video_path=video_path,
+            calib_path=calib_path,
+            output_dir=output_dir,
+            debug=args.debug,
+            stabilize=not args.no_stabilize,
+            min_area=args.min_area,
+            max_distance=args.max_distance,
+        )
+
+
+if __name__ == "__main__":
+    main()

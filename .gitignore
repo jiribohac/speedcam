@@ -1,0 +1,14 @@
+# Python virtual environment
+.venv/
+venv/
+ENV/
+
+# Byte-compiled / optimized / cache files
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Large media files and generated outputs
+*.mp4
+samples/*-*-*-*.jpg
