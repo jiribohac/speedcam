@@ -101,6 +101,61 @@ def test_speedcam_stage_two(tmp_path: Path):
         assert len(parts[3].split(".")[1]) == 3  # speed decimals: 000
 
 
+def test_compute_default_min_area():
+    from speedcam import compute_default_min_area
+
+    # Line of length 200
+    line1 = [(100, 100), (300, 100)]
+    line2 = [(100, 250), (300, 250)]
+    assert compute_default_min_area(line1, line2) == 3000
+
+    # Line of length 100 (half resolution)
+    line1_half = [(50, 50), (150, 50)]
+    line2_half = [(50, 125), (150, 125)]
+    assert compute_default_min_area(line1_half, line2_half) == 750
+
+    # Line of length 400 (double resolution / 4K)
+    line1_double = [(100, 100), (500, 100)]
+    line2_double = [(100, 250), (500, 250)]
+    assert compute_default_min_area(line1_double, line2_double) == 12000
+
+
+def test_speedcam_stage_two_auto_min_area(tmp_path: Path):
+    video_file = tmp_path / "test_synth.mp4"
+    create_synthetic_car_video(video_file, num_frames=30, fps=10.0)
+
+    # Line 1 at y=100, Line 2 at y=250. Line lengths = 80px across the car path (x=160 to x=240).
+    txt_content = (
+        "LINE1=160,100,240,100\n"
+        "LINE2=160,250,240,250\n\n"
+        "DISTANCE=15.0\n"
+    )
+    txt_file = tmp_path / "test_synth.txt"
+    txt_file.write_text(txt_content, encoding="utf-8")
+
+    out_dir = tmp_path / "results_auto"
+    out_dir.mkdir()
+
+    # Run Stage 2 without --min-area (auto-scaled: 0.075 * 80^2 = 480 px^2)
+    result = subprocess.run(
+        [
+            sys.executable,
+            "speedcam.py",
+            str(video_file),
+            "--output-dir",
+            str(out_dir),
+        ],
+        capture_output=True,
+        text=True,
+        cwd=Path(__file__).parent.parent,
+    )
+    assert result.returncode == 0
+    assert "Min vehicle area: 480 px²" in result.stdout
+    assert "ANALYSIS COMPLETE" in result.stdout
+    output_images = list(out_dir.glob("*.jpg"))
+    assert len(output_images) == 2
+
+
 def test_parse_calibration_file(tmp_path: Path):
     from speedcam import parse_calibration_file
     import pytest

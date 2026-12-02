@@ -8,13 +8,31 @@ browser-based HTML calibration, and automated image pair verification.
 import argparse
 from pathlib import Path
 import sys
+from typing import Optional
 import cv2
+import numpy as np
 
 from html_generator import create_calibration_files
 from stabilizer import VideoStabilizer
 from detector import VehicleDetector
 from tracker import CentroidTracker
 from crossing_logic import CrossingManager
+
+
+def compute_default_min_area(
+    line1: list[tuple[int, int]] | tuple,
+    line2: list[tuple[int, int]] | tuple,
+    ratio: float = 0.075,
+) -> int:
+    """
+    Computes a resolution-independent minimum vehicle area proportional
+    to the square of the calibration line lengths.
+    For a typical lane width of ~200px at 1080p, this yields ~3000 px^2.
+    """
+    l1 = float(np.hypot(line1[1][0] - line1[0][0], line1[1][1] - line1[0][1]))
+    l2 = float(np.hypot(line2[1][0] - line2[0][0], line2[1][1] - line2[0][1]))
+    avg_len = (l1 + l2) / 2.0
+    return max(100, int(round(ratio * (avg_len ** 2))))
 
 
 def parse_calibration_file(calib_path: Path) -> dict:
@@ -111,7 +129,7 @@ def run_stage_two(
     output_dir: Path,
     debug: bool = False,
     stabilize: bool = True,
-    min_area: int = 3000,
+    min_area: Optional[int] = None,
     max_distance: float = 200.0,
 ):
     """
@@ -122,6 +140,9 @@ def run_stage_two(
     line2 = calib_data["line2"]
     distance_meters = calib_data["distance_meters"]
 
+    if min_area is None:
+        min_area = compute_default_min_area(line1, line2)
+
     print("\n" + "=" * 60)
     print("STAGE 2: VIDEO ANALYSIS & SPEED ESTIMATION")
     print("=" * 60)
@@ -129,6 +150,7 @@ def run_stage_two(
     print(f"Calibration     : {calib_path} (Distance: {distance_meters}m)")
     print(f"Output directory: {output_dir}")
     print(f"Stabilization   : {'Enabled' if stabilize else 'Disabled'}")
+    print(f"Min vehicle area: {min_area} px²")
     print(f"Debug mode      : {'Enabled' if debug else 'Disabled'}")
     print("=" * 60 + "\n")
 
@@ -244,8 +266,8 @@ def main():
     parser.add_argument(
         "--min-area",
         type=int,
-        default=3000,
-        help="Minimum contour area in pixels to consider as vehicle (default: 3000).",
+        default=None,
+        help="Minimum contour area in pixels to consider as vehicle (default: auto-calculated proportional to line length squared).",
     )
     parser.add_argument(
         "--max-distance",
