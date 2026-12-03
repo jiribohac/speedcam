@@ -1,6 +1,6 @@
 # Universal Speed Camera
 
-A two-stage vehicle speed estimation system designed to work universally across any camera angle, road layout, and direction of travel. Features automated video stabilization to compensate for handheld camera shake, an interactive browser-based calibration tool, and automated image pair verification for measured vehicles.
+A two-stage vehicle speed estimation system designed to process pre-recorded traffic videos with any camera angle, road layout, and direction of travel. Features automated video stabilization to compensate for handheld camera shake, an interactive browser-based calibration tool, and automated image pair verification for measured vehicles.
 
 ---
 
@@ -12,7 +12,6 @@ A two-stage vehicle speed estimation system designed to work universally across 
   - **Stage 2 (Analysis):** Tracks moving vehicles, calculates speeds based on line crossing times, and saves annotated verification images.
 - **Browser-Based Calibration Tool:** Draw reference lines directly on the extracted frame in any browser and download the `.txt` calibration file.
 - **Bidirectional Detection:** Accurately measures vehicles traveling in either direction (Line 1 &rarr; Line 2 or Line 2 &rarr; Line 1).
-- **Sequential Identification & Standardized Naming:** Vehicles are numbered sequentially (`#0001`, `#0002`, ...), and output image filenames follow a fixed-width naming convention with timestamps and speed measurements formatted to 3 decimal places.
 - **Visual Verification Images:** Outputs annotated frame captures with the calibration lines, vehicle bounding boxes, sequential IDs, and speed overlays.
 
 ---
@@ -23,7 +22,6 @@ A two-stage vehicle speed estimation system designed to work universally across 
 - **Python 3.10+**
 - **OpenCV (`opencv-python-headless`)**: Headless video I/O, image processing, stabilization, and rendering (no GUI/X11 or display server dependencies needed).
 - **NumPy (`numpy`)**: Geometric computations and coordinate array handling.
-- **pytest (`pytest`)** *(optional, for running tests)*: Test runner and assertions.
 
 ---
 
@@ -46,32 +44,28 @@ pip install opencv-python-headless numpy pytest
 
 ### Method 2: System Package Managers
 
-> **Note:** Only openSUSE provides an official dedicated headless (`opencv-nogui`) package in its distribution repositories. Debian, Ubuntu, Fedora, and Arch only package OpenCV with GUI dependencies (GTK/Qt/X11); on those distributions, **Method 1 (`pip install opencv-python-headless`)** is the recommended way to avoid GUI/X11 libraries.
+> **Note:** Only openSUSE provides an official dedicated headless (`opencv-nogui`) package in its distribution repositories. Debian, Ubuntu, Fedora, and Arch only package OpenCV with GUI dependencies (GTK/Qt/X11); on those distributions, **Method 1 (`pip install opencv-python-headless`)** may be a good way to avoid installing unnecessary GUI/X11 bloat.
 
 #### **openSUSE / SUSE** (native headless build available)
 ```bash
-sudo zypper install opencv-nogui python3-opencv python3-numpy python3-pytest
+sudo zypper install opencv-nogui python3-opencv python3-numpy
 ```
 
 #### **Debian / Ubuntu**
 ```bash
 sudo apt update
 # Use --no-install-recommends to avoid optional desktop dependencies:
-sudo apt install --no-install-recommends python3-opencv python3-numpy python3-pytest
+sudo apt install --no-install-recommends python3-opencv python3-numpy
 ```
-*(For a fully headless installation without X11/GUI libraries, use Method 1)*
-
 #### **Fedora / RHEL**
 ```bash
-sudo dnf install python3-opencv python3-numpy python3-pytest
+sudo dnf install python3-opencv python3-numpy
 ```
-*(For a fully headless installation without GUI libraries, use Method 1)*
 
 #### **Arch Linux**
 ```bash
-sudo pacman -S python-opencv python-numpy python-pytest
+sudo pacman -S python-opencv python-numpy
 ```
-*(For a fully headless installation, use Method 1)*
 
 ---
 
@@ -80,25 +74,25 @@ sudo pacman -S python-opencv python-numpy python-pytest
 The pipeline operates in two distinct stages:
 
 ```
-[ Input Video ] ──(Stage 1)──> [ <video>.jpg & <video>.html ]
+[ <video>.mp4 ] ──(Stage 1)──> [ <video>.jpg & <video>.html ]
                                          │
                                    Browser Setup
                                          │
                                          ▼
                                    [ <video>.txt ]
                                          │
-[ Input Video ] ──(Stage 2)──> [ Output Images & Speeds ]
+[ <video>.mp4 ] ──(Stage 2)──> [ <video>-<vehicle_id>-<timestamp>-<speed>.jpg 
+                                 (a pair of images of every vehicle as it crosses the lines) ]
 ```
-
 ### Stage 1: Calibration Setup
 
-When run against a video file without a calibration file, `speedcam.py` automatically initiates Stage 1:
+When run against a video file without a .txt calibration file, `speedcam.py` automatically runs Stage 1:
 
 ```bash
 python3 speedcam.py path/to/video.mp4
 ```
 
-1. The script extracts frame 0 as `path/to/video.jpg` and generates `path/to/video.html`.
+1. The script extracts frame 0 as `<path/to/video>.jpg` and generates `<path/to/video>.html`.
 2. Open `path/to/video.html` in any web browser.
 3. Click 2 points to draw **Line 1** (first reference line across the road), and 2 points to draw **Line 2** (second reference line).
 4. Enter the real-world distance between the two lines in meters.
@@ -112,15 +106,12 @@ The calibration file is a simple key-value text file:
 ```text
 LINE1=x1,y1,x2,y2
 LINE2=x1,y1,x2,y2
-
 DISTANCE=14.3
 ```
 
 - `LINE1`: Coordinates of line 1 endpoints `(x1, y1)` and `(x2, y2)` in pixel space.
 - `LINE2`: Coordinates of line 2 endpoints `(x1, y1)` and `(x2, y2)` in pixel space.
 - `DISTANCE`: Real-world distance between the two lines in meters.
-
-You can also create or edit this file manually with any text editor.
 
 ---
 
@@ -195,14 +186,3 @@ For example:
 If a vehicle crosses only one line and `--debug` is active, the file is tagged with `-failed`:
 - `VID_20261130_090912-0002-0002.400-failed.jpg`
 
----
-
-## Running Tests
-
-Run the automated test suite using `pytest`:
-
-```bash
-pytest
-# Or using the virtual environment:
-# .venv/bin/pytest
-```
